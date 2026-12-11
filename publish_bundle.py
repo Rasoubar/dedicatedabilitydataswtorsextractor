@@ -222,14 +222,19 @@ def main(argv: list[str] | None = None) -> int:
                 cmd.append("--pts")
             run_cmd(cmd, cwd=EXTRACTOR_ROOT, dry_run=args.dry_run)
 
-    # Collect mirrors_live.json / mirrors_pts.json from extracted_<env> (or legacy data/extracted).
+    # Collect pure extractor outputs: mirrors_<env>.json and ability_data_<env>.csv.
     for env in ("live", "pts"):
-        candidates = [
+        mirror_candidates = [
             EXTRACTOR_ROOT / "data" / f"extracted_{env}" / "spec_abilities_strict_cascade_mirrors.json",
         ]
+        csv_candidates = [
+            EXTRACTOR_ROOT / "data" / f"extracted_{env}" / "ability_data.csv",
+        ]
         if env == "live":
-            candidates.append(EXTRACTOR_ROOT / "data" / "extracted" / "spec_abilities_strict_cascade_mirrors.json")
-        src_mirrors = next((p for p in candidates if p.is_file()), None)
+            mirror_candidates.append(EXTRACTOR_ROOT / "data" / "extracted" / "spec_abilities_strict_cascade_mirrors.json")
+            csv_candidates.append(EXTRACTOR_ROOT / "data" / "extracted" / "ability_data.csv")
+
+        src_mirrors = next((p for p in mirror_candidates if p.is_file()), None)
         if src_mirrors:
             dst = PUBLISH_OUT_DIR / f"mirrors_{env}.json"
             if not args.dry_run:
@@ -245,6 +250,14 @@ def main(argv: list[str] | None = None) -> int:
                     shutil.copy2(src_mirrors, local_dst)
                     print(f"[OK] Synced local {local_dst}")
 
+        src_csv = next((p for p in csv_candidates if p.is_file()), None)
+        if src_csv:
+            dst_csv = PUBLISH_OUT_DIR / f"ability_data_{env}.csv"
+            if not args.dry_run:
+                shutil.copy2(src_csv, dst_csv)
+            release_assets.append(dst_csv)
+            print(f"[OK] Staged {dst_csv.name} from {src_csv}")
+
     if args.local_only:
         if not args.dry_run and changed_envs:
             now_iso = datetime.now(timezone.utc).isoformat()
@@ -259,17 +272,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[OK] Updated {STATE_FILE}")
         print("[OK] Local mirror sync complete.")
         return 0
-
-    bundle_zip = PUBLISH_OUT_DIR / "swtorsim_data_bundle.zip"
-    if args.swtorsim_root.is_dir():
-        if args.dry_run:
-            print(f"[DRY-RUN] Would package {bundle_zip} from {args.swtorsim_root}")
-        else:
-            count = build_swtorsim_data_bundle(args.swtorsim_root, bundle_zip)
-            print(f"[OK] Packaged {count} files into {bundle_zip} ({bundle_zip.stat().st_size / (1024 * 1024):.2f} MB)")
-        release_assets.append(bundle_zip)
-    else:
-        print(f"[WARN] SwtorSim root not found at {args.swtorsim_root}; skipping data bundle zip.")
 
     if not release_assets:
         print("[FAIL] No release assets staged; aborting upload.")
